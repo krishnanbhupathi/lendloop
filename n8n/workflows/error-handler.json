@@ -1,0 +1,93 @@
+{
+  "id": "lendloopErrorWf1",
+  "name": "LendLoop: error handler",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "8a70a276-a534-5ab6-87a7-e8e38492c6d7",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Runs when a LendLoop workflow fails after its node retries. Per-loan email\n// failures are already written to Convex by each workflow's error branch;\n// this catches everything else (e.g. Convex unreachable), where there may be\n// no single loan to record against, so it logs and alerts instead.\nconst { execution = {}, workflow = {} } = $input.first().json;\nconst message = execution.error?.message ?? 'Unknown error';\nconst summary = `Workflow \"${workflow.name}\" failed at node \"${execution.lastNodeExecuted}\" (execution ${execution.id}): ${message}`;\nconsole.error(`LendLoop ALERT: ${summary}`);\nreturn [{ json: {\n  to: 'ops@lendloop.local',\n  subject: `LendLoop alert: ${workflow.name} failed`,\n  text: `${summary}\\n\\nExecution: ${execution.url ?? 'n/a'}`,\n} }];\n"
+      },
+      "id": "101ca56b-f2b3-542d-88d9-fabf22273068",
+      "name": "Log failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "LendLoop <no-reply@lendloop.local>",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "09f690d4-2b47-5a73-a6c9-4713c04e24b2",
+      "name": "Alert ops (mock inbox)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        300
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "lendloopMailpit1",
+          "name": "Mailpit (local SMTP)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Log failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log failure": {
+      "main": [
+        [
+          {
+            "node": "Alert ops (mock inbox)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "tags": []
+}

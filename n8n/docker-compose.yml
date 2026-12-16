@@ -1,0 +1,49 @@
+# Local n8n for LendLoop, plus Mailpit as a local SMTP server, so emails are
+# real but never leave your machine (inbox UI: http://localhost:8025).
+#
+#   cp n8n/.env.example n8n/.env      # then fill in the values (never commit n8n/.env)
+#   docker compose -f n8n/docker-compose.yml up -d
+#
+# Secrets come from n8n/.env (gitignored) and n8n credentials, never from
+# this file or from the exported workflow JSON.
+
+services:
+  n8n:
+    image: n8nio/n8n:2.50.14
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-UTC}
+      TZ: ${GENERIC_TIMEZONE:-UTC}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      # Shared HMAC secret (same value as the Convex env var) and the Convex
+      # HTTP-actions base URL as seen from inside this container.
+      LENDLOOP_HMAC_SECRET: ${LENDLOOP_HMAC_SECRET:?Set LENDLOOP_HMAC_SECRET in n8n/.env}
+      LENDLOOP_CONVEX_SITE_URL: ${LENDLOOP_CONVEX_SITE_URL:-http://host.docker.internal:3211}
+      # Lets Code nodes read only the two LENDLOOP_* variables above (via $env)
+      # and use Node's crypto module for HMAC. Nothing else is opened up.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+    extra_hosts:
+      # host.docker.internal works out of the box on Docker Desktop; this makes
+      # it resolve on Linux too.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+      # Only the local Mailpit SMTP credential: host and port, no secrets.
+      - ./credentials:/credentials:ro
+    depends_on:
+      - mailpit
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    restart: unless-stopped
+    ports:
+      - "8025:8025" # web inbox
+    # SMTP (1025) is only reachable from n8n on the compose network.
+
+volumes:
+  n8n_data:

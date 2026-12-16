@@ -18,7 +18,35 @@ Stack: Next.js (App Router) · TypeScript (strict) · Clerk · Convex · n8n · 
 5. Add the Clerk keys to `.env.local` (see below), then run `npm run dev`.
 6. To make a user an admin, set their Clerk **public metadata** to `{"role":"admin"}`. They get admin rights on their next sign-in.
 
-n8n via docker-compose *(planned)*.
+### n8n (Docker) with Mailpit
+
+n8n runs in Docker together with [Mailpit](https://mailpit.axllent.org/), a local SMTP server. Emails are real SMTP, but they land in a local inbox at http://localhost:8025 and never leave your machine.
+
+1. Create the shared secret and give it to both sides:
+   ```bash
+   npx convex env set LENDLOOP_HMAC_SECRET "$(openssl rand -hex 32)"
+   cp n8n/.env.example n8n/.env
+   # Put the same value into n8n/.env. Print it with: npx convex env get LENDLOOP_HMAC_SECRET
+   npx convex env set N8N_NOTIFY_WEBHOOK_URL http://localhost:5678/webhook/lendloop-notify
+   ```
+2. Start n8n and Mailpit, then import the SMTP credential and the workflows:
+   ```bash
+   docker compose -f n8n/docker-compose.yml up -d
+   docker compose -f n8n/docker-compose.yml exec n8n n8n import:credentials --input=/credentials/mailpit-smtp.json
+   docker compose -f n8n/docker-compose.yml exec n8n n8n import:workflow --separate --input=/workflows
+   ```
+   If an import fails right after `up`, n8n is still initialising its database. Run it again.
+3. Publish all three workflows, then restart n8n so it registers the webhook:
+   ```bash
+   for id in lendloopErrorWf1 lendloopNotifyWf lendloopRemindWf; do
+     docker compose -f n8n/docker-compose.yml exec n8n n8n publish:workflow --id=$id
+   done
+   docker compose -f n8n/docker-compose.yml restart n8n
+   ```
+   - The error workflow must be published too. n8n won't call an unpublished error workflow.
+   - Re-importing a workflow unpublishes it, so publish again after every import.
+4. Open n8n at http://localhost:5678 and create the owner account on first visit.
+   - To send a reminder run without waiting for 09:00, open **LendLoop: overdue reminders** and click **Execute workflow** (the "Run now" trigger).
 
 ## Environment variables
 
@@ -52,7 +80,7 @@ The Convex env vars are declared (optional, typed) in `convex/convex.config.ts`.
 
 - **Next.js** renders the UI. It talks to Convex directly through `ConvexProviderWithClerk`, which attaches the Clerk JWT to every call.
 - **Convex** holds all data and business rules: `users.ts`, `tools.ts`, `loans.ts`, `admin.ts`. Shared rules live in small pure modules in `convex/lib/`.
-- **n8n** for notifications and overdue reminders. The n8n workflows are *(planned)*; the Convex side is in place:
+- **n8n** for notifications and overdue reminders:
 
 ```
 loan mutation ──(same transaction)──▶ outboundWebhooks row + scheduled deliver
@@ -137,6 +165,17 @@ n8n daily schedule ──signed GET /overdue-loans──▶ Convex ──▶ rem
   - The only allowed change is `failed → sent`, so a successful re-run can correct an earlier failure.
 - **Input limits.** Bodies are capped at 10 KB, fields are type-checked by hand (HTTP bodies are untrusted JSON), and `detail` is truncated to 500 characters rather than rejected, so error reports are never lost.
 
+### n8n workflows (`n8n/workflows/`)
+
+| Workflow | Flow |
+|---|---|
+| **LendLoop: request notification** | Webhook `POST /webhook/lendloop-notify` → verify the HMAC over the raw body (constant-time) → `401` if invalid, otherwise `202` straight away → compose email → send via SMTP → signed `POST /automation-event` (`sent`, or `failed` with the SMTP error from the error branch) |
+| **LendLoop: overdue reminders** | Daily at 09:00 (or **Run now**) → signed `GET /overdue-loans` → one item per loan → send reminder → signed `POST /reminder-status` (`sent` or `failed`) |
+| **LendLoop: error handler** | Error Trigger for both workflows → log the failure → send an alert email to `ops@lendloop.local` (Mailpit) |
+
+- **Secrets.** Code nodes read only `$env.LENDLOOP_HMAC_SECRET` and `$env.LENDLOOP_CONVEX_SITE_URL`. The exported JSON contains neither value. The only credential file, `n8n/credentials/mailpit-smtp.json`, holds a host and a port.
+- **Acknowledge early.** The notification webhook answers `202` as soon as the signature checks out. After that, n8n owns delivery through its own retries and error branch. This way a slow SMTP server can't make Convex time out and resend, which would duplicate the email.
+
 ## Reliability
 
 - **Transactional outbox.** A loan change and its `outboundWebhooks` row are written in the same mutation. If the change rolls back, nothing is sent. If it commits, delivery is always attempted.
@@ -146,6 +185,15 @@ n8n daily schedule ──signed GET /overdue-loans──▶ Convex ──▶ rem
   - A recipient without a verified email fails at once with a clear reason.
   - Overdue loans whose borrower has no address are counted in `skippedNoAddress`.
 - **Overdue reminders.** A failed reminder doesn't stop the loan from being offered again the same day. A successful one does.
+- **n8n side.**
+  - HTTP and email nodes retry 3 times, 5 seconds apart.
+  - A failed email takes the node's error output and is written to Convex as a `failed` event with the reason.
+  - If the workflow itself fails (for example, Convex is unreachable after retries), the error workflow logs it and sends an alert. There is no single loan to record against in that case.
+- **Verified end to end** against n8n 2.50.14 in a throwaway stack:
+  - A signed webhook gets `202` and the email is sent. A forged one gets `401`.
+  - Both workflows' write-backs pass Convex's verification algorithm.
+  - With Mailpit stopped, a `failed` write-back carries the SMTP error.
+  - With Convex down, the write-back fails after its retries and the error workflow sends an alert.
 
 ## What I'd change for production
 
