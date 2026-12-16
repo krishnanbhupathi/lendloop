@@ -73,3 +73,18 @@ export function isValidIdempotencyKey(
 export function daysOverdue(endDate: string, today: string): number {
   return Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${endDate}T00:00:00Z`)) / 86_400_000);
 }
+
+export type ParsedKey =
+  | { kind: "notification"; event: WebhookEvent; recipient: Recipient }
+  | { kind: "reminder"; date: string };
+
+/** Recovers what an automation event was about from its idempotency key. */
+export function parseIdempotencyKey(key: string): ParsedKey | null {
+  const notify = /^notify:[^:]+:(loan_requested|loan_approved|loan_declined|loan_cancelled|loan_returned):(owner|borrower)$/.exec(key);
+  if (notify) {
+    return { kind: "notification", event: notify[1] as WebhookEvent, recipient: notify[2] as Recipient };
+  }
+  const reminder = /^reminder:[^:]+:(\d{4}-\d{2}-\d{2})$/.exec(key);
+  if (reminder && isIsoDate(reminder[1])) return { kind: "reminder", date: reminder[1] };
+  return null;
+}

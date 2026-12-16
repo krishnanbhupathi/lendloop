@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
 import { formatRange } from "@/lib/format";
+import { LoanActivity } from "../LoanActivity";
 import { LoanStatusBadge } from "../LoanStatusBadge";
 import { useAction } from "../Toast";
 import { Button, Card, EmptyState, LoadingList, PageHeader, SectionTitle } from "../ui";
@@ -24,6 +25,7 @@ function LoanRow({ loan, today, actions }: { loan: Loan; today: string; actions?
           <p className="text-sm text-muted">
             {loan.borrowerName} · {formatRange(loan.startDate, loan.endDate)}
           </p>
+          <LoanActivity items={loan.activity} viewer="owner" />
         </div>
         {actions && <div className="flex gap-2">{actions}</div>}
       </Card>

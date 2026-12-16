@@ -109,6 +109,9 @@ n8n daily schedule ──signed GET /overdue-loans──▶ Convex ──▶ rem
 - **Route protection.** `proxy.ts` sends signed-out visitors of app routes to Clerk sign-in. Like hiding the Admin link, this is only a convenience: Convex enforces every rule.
 - **Errors.** Errors appear as toasts. Only the messages Convex deliberately exposes (`ConvexError` data) are shown; anything else becomes a generic message.
 - **Client-side validation.** The request form uses the same `loanRangeError` function as the server, so users see the same message before submitting.
+- **Automation activity.** Each loan in My requests, Incoming and Admin shows lines such as "✓ Reminder sent · 2 days ago", "✓ The owner was emailed about the request · 3 hours ago" or "! Couldn't email the borrower about the approval".
+  - Built from `automationEvents` plus still-pending `outboundWebhooks` rows, keeping the latest result per notification and the latest reminder (`convex/lib/activity.ts`).
+  - Items carry no addresses. Failure reasons, which may include SMTP details, are returned to admins only.
 - **Dates under Cache Components.** The local date is read with `useSyncExternalStore` and is `null` during prerender, so the static shell never contains a server-side date.
 
 ## Security and data-minimisation decisions

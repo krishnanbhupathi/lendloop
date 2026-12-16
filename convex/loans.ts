@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { enqueueNotification } from "./automation";
+import { activityItemValidator, loanActivity } from "./lib/activity";
 import { requireOwner, requireUser } from "./lib/auth";
 import { earliestBookableDate, loanRangeError, rangesOverlap } from "./lib/dates";
 import { appError } from "./lib/errors";
@@ -146,16 +147,18 @@ const loanRowFields = {
   endDate: v.string(),
   status: loanStatusValidator,
   returnedAt: v.optional(v.number()),
+  activity: v.array(activityItemValidator),
 };
 
-function baseRow(loan: Doc<"loans">, name: string) {
+async function baseRow(ctx: QueryCtx, loan: Doc<"loans">) {
   return {
     _id: loan._id,
-    toolName: name,
+    toolName: await toolName(ctx, loan.toolId),
     startDate: loan.startDate,
     endDate: loan.endDate,
     status: loan.status,
     returnedAt: loan.returnedAt,
+    activity: await loanActivity(ctx, loan._id),
   };
 }
 
@@ -170,7 +173,7 @@ export const listMyRequests = query({
       .withIndex("by_borrower", (q) => q.eq("borrowerId", me._id))
       .order("desc")
       .take(LIST_LIMIT);
-    return Promise.all(loans.map(async (loan) => baseRow(loan, await toolName(ctx, loan.toolId))));
+    return Promise.all(loans.map((loan) => baseRow(ctx, loan)));
   },
 });
 
@@ -187,7 +190,7 @@ export const listIncoming = query({
       .take(LIST_LIMIT);
     return Promise.all(
       loans.map(async (loan) => ({
-        ...baseRow(loan, await toolName(ctx, loan.toolId)),
+        ...(await baseRow(ctx, loan)),
         borrowerName: await userName(ctx, loan.borrowerId),
       })),
     );

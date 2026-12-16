@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { api } from "@/convex/_generated/api";
 import { formatRange } from "@/lib/format";
+import { LoanActivity } from "../LoanActivity";
 import { LoanStatusBadge } from "../LoanStatusBadge";
 import { useAction } from "../Toast";
 import { Button, Card, EmptyState, LoadingList, PageHeader } from "../ui";
@@ -41,6 +42,7 @@ export function MyRequests() {
                   {loan.status === "approved" && loan.endDate < today && (
                     <p className="mt-1 text-sm text-danger">Please return this to the owner as soon as you can.</p>
                   )}
+                  <LoanActivity items={loan.activity} viewer="borrower" />
                 </div>
                 {loan.status === "requested" && (
                   <Button

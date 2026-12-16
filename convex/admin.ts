@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { activityItemValidator, loanActivity } from "./lib/activity";
 import { requireAdmin } from "./lib/auth";
 import { appError } from "./lib/errors";
 import { deleteTool, getToolOrThrow, REMOVED_TOOL_NAME } from "./lib/loans";
@@ -72,6 +73,7 @@ export const listAllLoans = query({
       endDate: v.string(),
       status: loanStatusValidator,
       returnedAt: v.optional(v.number()),
+      activity: v.array(activityItemValidator),
     }),
   ),
   handler: async (ctx) => {
@@ -94,6 +96,8 @@ export const listAllLoans = query({
           endDate: loan.endDate,
           status: loan.status,
           returnedAt: loan.returnedAt,
+          // Admins also see failure reasons, to troubleshoot delivery.
+          activity: await loanActivity(ctx, loan._id, { includeDetail: true }),
         };
       }),
     );

@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import { CATEGORY_LABELS, formatRange } from "@/lib/format";
+import { LoanActivity } from "../LoanActivity";
 import { LoanStatusBadge } from "../LoanStatusBadge";
 import { useAction } from "../Toast";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, LoadingList, PageHeader, SectionTitle } from "../ui";
@@ -105,6 +106,7 @@ function AllLoans() {
             <th className="px-4 py-2 font-medium">Borrower</th>
             <th className="px-4 py-2 font-medium">Dates</th>
             <th className="px-4 py-2 font-medium">Status</th>
+            <th className="px-4 py-2 font-medium">Automation</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -116,6 +118,9 @@ function AllLoans() {
               <td className="whitespace-nowrap px-4 py-2 text-muted">{formatRange(loan.startDate, loan.endDate)}</td>
               <td className="px-4 py-2">
                 <LoanStatusBadge loan={loan} today={today} />
+              </td>
+              <td className="min-w-64 px-4 py-2">
+                <LoanActivity items={loan.activity} viewer="admin" />
               </td>
             </tr>
           ))}
