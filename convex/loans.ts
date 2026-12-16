@@ -13,6 +13,7 @@ import {
   overlappingApprovedLoans,
   REMOVED_TOOL_NAME,
 } from "./lib/loans";
+import { cleanText, LIMITS } from "./lib/text";
 import { loanStatusValidator } from "./schema";
 
 const LIST_LIMIT = 100;
@@ -67,9 +68,9 @@ export const request = mutation({
 });
 
 export const approve = mutation({
-  args: { loanId: v.id("loans") },
+  args: { loanId: v.id("loans"), pickupNote: v.optional(v.string()) },
   returns: v.null(),
-  handler: async (ctx, { loanId }) => {
+  handler: async (ctx, { loanId, pickupNote }) => {
     const loan = await getLoanOrThrow(ctx, loanId);
     await requireOwner(ctx, loan.ownerId);
     assertStatus(loan, "requested", "approved");
@@ -82,7 +83,12 @@ export const approve = mutation({
     if ((await overlappingApprovedLoans(ctx, loan.toolId, loan, loanId)).length > 0) {
       throw appError("CONFLICT", "Another loan is already approved for those dates.");
     }
-    await ctx.db.patch("loans", loanId, { status: "approved" });
+    const note = pickupNote === undefined ? "" : cleanText(pickupNote, "Pickup note", LIMITS.pickupNote);
+    await ctx.db.patch("loans", loanId, {
+      status: "approved",
+      ...(note.length > 0 && { pickupNote: note }),
+    });
+    // The note is deliberately not part of the notification payload.
     await enqueueNotification(ctx, loanId, "loan_approved");
 
     // Other pending requests for these dates can no longer be approved, so
@@ -120,7 +126,8 @@ export const markReturned = mutation({
     const loan = await getLoanOrThrow(ctx, loanId);
     await requireOwner(ctx, loan.ownerId);
     assertStatus(loan, "approved", "marked returned");
-    await ctx.db.patch("loans", loanId, { status: "returned", returnedAt: Date.now() });
+    // The pickup note has served its purpose; don't keep it around.
+    await ctx.db.patch("loans", loanId, { status: "returned", returnedAt: Date.now(), pickupNote: undefined });
     await enqueueNotification(ctx, loanId, "loan_returned");
     return null;
   },
@@ -142,6 +149,7 @@ export const cancel = mutation({
 
 const loanRowFields = {
   _id: v.id("loans"),
+  toolId: v.id("tools"),
   toolName: v.string(),
   startDate: v.string(),
   endDate: v.string(),
@@ -153,6 +161,7 @@ const loanRowFields = {
 async function baseRow(ctx: QueryCtx, loan: Doc<"loans">) {
   return {
     _id: loan._id,
+    toolId: loan.toolId,
     toolName: await toolName(ctx, loan.toolId),
     startDate: loan.startDate,
     endDate: loan.endDate,
@@ -162,10 +171,24 @@ async function baseRow(ctx: QueryCtx, loan: Doc<"loans">) {
   };
 }
 
-/** Loans the caller asked to borrow. No owner details are returned. */
+/**
+ * Pickup details are shared only once the owner has approved, and only for
+ * as long as the loan is out: never while pending, declined or cancelled.
+ */
+function pickupDetailsVisible(loan: Doc<"loans">): boolean {
+  return loan.status === "approved";
+}
+
+/**
+ * Loans the caller asked to borrow. The owner's display name and pickup note
+ * are included only for the caller's own approved loans; nothing else about
+ * the owner is ever returned.
+ */
 export const listMyRequests = query({
   args: {},
-  returns: v.array(v.object(loanRowFields)),
+  returns: v.array(
+    v.object({ ...loanRowFields, ownerName: v.optional(v.string()), pickupNote: v.optional(v.string()) }),
+  ),
   handler: async (ctx) => {
     const me = await requireUser(ctx);
     const loans = await ctx.db
@@ -173,14 +196,22 @@ export const listMyRequests = query({
       .withIndex("by_borrower", (q) => q.eq("borrowerId", me._id))
       .order("desc")
       .take(LIST_LIMIT);
-    return Promise.all(loans.map((loan) => baseRow(ctx, loan)));
+    return Promise.all(
+      loans.map(async (loan) => ({
+        ...(await baseRow(ctx, loan)),
+        ...(pickupDetailsVisible(loan) && {
+          ownerName: await userName(ctx, loan.ownerId),
+          ...(loan.pickupNote !== undefined && { pickupNote: loan.pickupNote }),
+        }),
+      })),
+    );
   },
 });
 
 /** Requests and loans on the caller's tools, with the borrower's name only. */
 export const listIncoming = query({
   args: {},
-  returns: v.array(v.object({ ...loanRowFields, borrowerName: v.string() })),
+  returns: v.array(v.object({ ...loanRowFields, borrowerName: v.string(), pickupNote: v.optional(v.string()) })),
   handler: async (ctx) => {
     const me = await requireUser(ctx);
     const loans = await ctx.db
@@ -192,6 +223,8 @@ export const listIncoming = query({
       loans.map(async (loan) => ({
         ...(await baseRow(ctx, loan)),
         borrowerName: await userName(ctx, loan.borrowerId),
+        // The owner wrote it; they see it while the loan is out.
+        ...(pickupDetailsVisible(loan) && loan.pickupNote !== undefined && { pickupNote: loan.pickupNote }),
       })),
     );
   },

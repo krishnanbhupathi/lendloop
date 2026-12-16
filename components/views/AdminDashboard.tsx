@@ -11,7 +11,7 @@ import { useAction } from "../Toast";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, LoadingList, matches, PageHeader, SearchInput, SectionTitle } from "../ui";
 import { useToday } from "../useToday";
 
-type Listing = FunctionReturnType<typeof api.tools.listAll>[number];
+type Listing = FunctionReturnType<typeof api.admin.listListings>[number];
 
 function Users() {
   const users = useQuery(api.admin.listUsers, {});
@@ -55,8 +55,7 @@ function Users() {
 }
 
 function Listings() {
-  const today = useToday();
-  const tools = useQuery(api.tools.listAll, today ? { today } : "skip");
+  const tools = useQuery(api.admin.listListings, {});
   const removeListing = useMutation(api.admin.removeAnyListing);
   const { run, pending } = useAction();
   const [removing, setRemoving] = useState<Listing | null>(null);
@@ -70,17 +69,19 @@ function Listings() {
 
   if (tools === undefined) return <LoadingList rows={2} />;
   if (tools.length === 0) return <EmptyState title="No listings" />;
-  const shown = tools.filter((tool) => matches(tool.name, search));
+  const shown = tools.filter((tool) => matches(tool.name, search) || matches(tool.ownerName, search));
   return (
     <div className="space-y-3">
-      <SearchInput value={search} onChange={setSearch} label="Search listings" placeholder="Search listings by name…" />
+      <SearchInput value={search} onChange={setSearch} label="Search listings" placeholder="Search by tool or owner…" />
       {shown.length === 0 && <p className="text-sm text-muted">No listings match.</p>}
       <ul className="divide-y divide-line rounded-lg border border-line bg-surface empty:hidden">
         {shown.map((tool) => (
           <li key={tool._id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div>
               <span className="font-medium">{tool.name}</span>
-              <span className="ml-2 text-xs text-muted">{CATEGORY_LABELS[tool.category]}</span>
+              <span className="ml-2 text-xs text-muted">
+                {CATEGORY_LABELS[tool.category]} · by {tool.ownerName}
+              </span>
             </div>
             <Button variant="danger" onClick={() => setRemoving(tool)}>
               Remove
@@ -90,7 +91,7 @@ function Listings() {
       </ul>
       <ConfirmDialog
         open={removing !== null}
-        title={`Remove ${removing?.name ?? "listing"}?`}
+        title={`Remove ${removing?.name ?? "listing"} (by ${removing?.ownerName ?? "unknown"})?`}
         body="This removes the listing for everyone and cancels its pending requests. Approved loans stay so the owner can still mark the tool returned."
         confirmLabel="Remove listing"
         busy={pending === "remove"}

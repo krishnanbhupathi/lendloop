@@ -4,6 +4,7 @@ export const LIMITS = {
   toolName: { min: 2, max: 80 },
   toolDescription: { min: 0, max: 500 },
   userName: { min: 1, max: 80 },
+  pickupNote: { min: 0, max: 200 },
 } as const;
 
 /**

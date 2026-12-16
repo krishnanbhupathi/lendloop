@@ -4,7 +4,7 @@ import { activityItemValidator, loanActivity } from "./lib/activity";
 import { requireAdmin } from "./lib/auth";
 import { appError } from "./lib/errors";
 import { deleteTool, getToolOrThrow, REMOVED_TOOL_NAME } from "./lib/loans";
-import { loanStatusValidator, roleValidator } from "./schema";
+import { categoryValidator, loanStatusValidator, roleValidator } from "./schema";
 
 const ADMIN_LIST_LIMIT = 200;
 
@@ -56,6 +56,33 @@ export const listUsers = query({
       role: u.role,
       trustedLender: u.trustedLender,
     }));
+  },
+});
+
+/** All listings with their owner's display name, for moderation. */
+export const listListings = query({
+  args: {},
+  returns: v.array(
+    v.object({
+      _id: v.id("tools"),
+      name: v.string(),
+      category: categoryValidator,
+      ownerName: v.string(),
+      createdAt: v.number(),
+    }),
+  ),
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const tools = await ctx.db.query("tools").order("desc").take(ADMIN_LIST_LIMIT);
+    return Promise.all(
+      tools.map(async (tool) => ({
+        _id: tool._id,
+        name: tool.name,
+        category: tool.category,
+        ownerName: (await ctx.db.get("users", tool.ownerId))?.name ?? "Unknown user",
+        createdAt: tool.createdAt,
+      })),
+    );
   },
 });
 

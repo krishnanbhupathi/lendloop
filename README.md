@@ -125,6 +125,12 @@ n8n daily schedule ──signed GET /overdue-loans──▶ Convex ──▶ rem
 - **No identity from arguments.** Owner, borrower and role always come from the verified JWT or the stored document, never from client input.
 - **Roles.** Admin comes only from Clerk `publicMetadata.role`, carried in the JWT. `users.store` syncs it on sign-in. `requireAdmin` also re-checks the live token, so removing the role in Clerk takes effect on the next token refresh, without waiting for another sign-in. Admins don't pass `requireOwner`: overrides are separate, explicit functions such as `admin.removeAnyListing`.
 - **Public query.** `tools.listPublic` returns only `name`, `category` and `available`. Its return validator enforces this, and a test asserts it.
+- **Pickup coordination with least data.**
+  - Once a request is approved, the borrower sees the owner's display name and an optional pickup note (at most 200 characters) that the owner writes when approving.
+  - Only that borrower and the owner can read them, and only while the loan is approved. The Convex queries enforce this, and tests cover a different user and the same borrower before approval or after a decline.
+  - The note is cleared on return and never appears in n8n payloads, emails, the activity feed or admin views.
+  - No email address or phone number is ever exchanged.
+- **Booked dates, not bookings.** `tools.bookedRanges` gives the request dialog the start and end dates of approved loans only, with no ids and no names.
 - **Least data in responses.**
   - Borrowers never see owner details.
   - Owners see only the borrower's display name.

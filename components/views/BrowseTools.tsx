@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { CATEGORIES, CATEGORY_LABELS, CONDITION_LABELS } from "@/lib/format";
+import { CATEGORIES, CATEGORY_LABELS, CONDITION_LABELS, formatDate } from "@/lib/format";
 import { RequestForm } from "../RequestForm";
 import { useAction } from "../Toast";
 import { Badge, Button, Card, Dialog, EmptyState, LoadingList, matches, PageHeader, SearchInput } from "../ui";
@@ -48,7 +48,7 @@ function CategoryFilter({
   );
 }
 
-function ToolCard({ tool, onRequest }: { tool: Tool; onRequest: () => void }) {
+function ToolCard({ tool, today, onRequest }: { tool: Tool; today: string; onRequest: () => void }) {
   return (
     <Card className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
@@ -58,13 +58,24 @@ function ToolCard({ tool, onRequest }: { tool: Tool; onRequest: () => void }) {
             {CATEGORY_LABELS[tool.category]} · {CONDITION_LABELS[tool.condition]} condition
           </p>
         </div>
-        {tool.available ? <Badge tone="accent">Available</Badge> : <Badge tone="warn">On loan</Badge>}
+        {tool.available ? (
+          <Badge tone="accent">Available</Badge>
+        ) : (
+          <Badge tone="warn">
+            {/* An overdue return date says nothing useful, so just "On loan". */}
+            {tool.onLoanUntil && tool.onLoanUntil >= today ? `Due back ${formatDate(tool.onLoanUntil)}` : "On loan"}
+          </Badge>
+        )}
       </div>
       {tool.description && <p className="text-sm text-muted">{tool.description}</p>}
       <div className="mt-auto flex items-center justify-between gap-2 pt-1">
         {tool.ownerTrustedLender ? <Badge tone="accent">✓ Trusted lender</Badge> : <span />}
         {tool.isMine ? (
           <span className="text-xs text-muted">Your listing</span>
+        ) : tool.requestedByMe ? (
+          <Link href="/my/requests" className="text-sm text-muted underline">
+            Requested
+          </Link>
         ) : (
           <Button variant="primary" onClick={onRequest}>
             Request
@@ -128,13 +139,14 @@ export function BrowseTools() {
           className={`grid gap-3 transition-opacity sm:grid-cols-2 lg:grid-cols-3 ${stale ? "opacity-60" : ""}`}
         >
           {tools.map((tool) => (
-            <ToolCard key={tool._id} tool={tool} onRequest={() => setRequesting(tool)} />
+            <ToolCard key={tool._id} tool={tool} today={today} onRequest={() => setRequesting(tool)} />
           ))}
         </div>
       )}
       <Dialog open={requesting !== null} onClose={() => setRequesting(null)} title={`Borrow ${requesting?.name ?? ""}`}>
         {today !== null && (
           <RequestForm
+            toolId={requesting?._id ?? null}
             today={today}
             busy={pending === "request"}
             onSubmit={submitRequest}

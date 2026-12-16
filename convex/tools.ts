@@ -9,6 +9,7 @@ import {
   getToolOrThrow,
   hasOutstandingApprovedLoan,
   onLoanToolIds,
+  onLoanUntil,
 } from "./lib/loans";
 import { cleanText, LIMITS } from "./lib/text";
 import { categoryValidator, conditionValidator } from "./schema";
@@ -51,14 +52,25 @@ export const listAll = query({
       condition: conditionValidator,
       description: v.string(),
       available: v.boolean(),
+      // End date of the loan the tool is out on now (possibly in the past if
+      // overdue). Dates only: who has it is never revealed.
+      onLoanUntil: v.optional(v.string()),
       isMine: v.boolean(),
+      // The caller already has a pending request for this tool.
+      requestedByMe: v.boolean(),
       ownerTrustedLender: v.boolean(),
     }),
   ),
   handler: async (ctx, { today, category }) => {
     const me = await requireUser(ctx);
     assertToday(today);
-    const onLoan = await onLoanToolIds(ctx, today);
+    const onLoan = await onLoanUntil(ctx, today);
+    const myPending = new Set<Id<"tools">>();
+    for await (const loan of ctx.db
+      .query("loans")
+      .withIndex("by_borrower", (q) => q.eq("borrowerId", me._id))) {
+      if (loan.status === "requested") myPending.add(loan.toolId);
+    }
 
     const tools =
       category === undefined
@@ -86,7 +98,9 @@ export const listAll = query({
       condition: tool.condition,
       description: tool.description,
       available: !onLoan.has(tool._id),
+      onLoanUntil: onLoan.get(tool._id),
       isMine: tool.ownerId === me._id,
+      requestedByMe: myPending.has(tool._id),
       ownerTrustedLender: trustedByOwner.get(tool.ownerId) ?? false,
     }));
   },
@@ -103,6 +117,9 @@ export const listMine = query({
       condition: conditionValidator,
       description: v.string(),
       available: v.boolean(),
+      // Delete is blocked while true (see remove); the UI explains it up front.
+      hasApprovedLoan: v.boolean(),
+      pendingRequests: v.number(),
       createdAt: v.number(),
     }),
   ),
@@ -115,15 +132,27 @@ export const listMine = query({
       .withIndex("by_owner", (q) => q.eq("ownerId", me._id))
       .order("desc")
       .take(MY_LIST_LIMIT);
-    return tools.map((tool) => ({
-      _id: tool._id,
-      name: tool.name,
-      category: tool.category,
-      condition: tool.condition,
-      description: tool.description,
-      available: !onLoan.has(tool._id),
-      createdAt: tool.createdAt,
-    }));
+    return Promise.all(
+      tools.map(async (tool) => {
+        let hasApprovedLoan = false;
+        let pendingRequests = 0;
+        for await (const loan of ctx.db.query("loans").withIndex("by_tool", (q) => q.eq("toolId", tool._id))) {
+          if (loan.status === "approved") hasApprovedLoan = true;
+          if (loan.status === "requested") pendingRequests++;
+        }
+        return {
+          _id: tool._id,
+          name: tool.name,
+          category: tool.category,
+          condition: tool.condition,
+          description: tool.description,
+          available: !onLoan.has(tool._id),
+          hasApprovedLoan,
+          pendingRequests,
+          createdAt: tool.createdAt,
+        };
+      }),
+    );
   },
 });
 
@@ -191,5 +220,22 @@ export const remove = mutation({
     }
     await deleteTool(ctx, tool);
     return null;
+  },
+});
+
+/**
+ * Dates a tool is booked (approved loans not yet returned), for the request
+ * dialog. Deliberately dates only: no loan ids, borrower or owner details.
+ */
+export const bookedRanges = query({
+  args: { toolId: v.id("tools") },
+  returns: v.array(v.object({ startDate: v.string(), endDate: v.string() })),
+  handler: async (ctx, { toolId }) => {
+    await requireUser(ctx);
+    const ranges: { startDate: string; endDate: string }[] = [];
+    for await (const loan of ctx.db.query("loans").withIndex("by_tool", (q) => q.eq("toolId", toolId))) {
+      if (loan.status === "approved") ranges.push({ startDate: loan.startDate, endDate: loan.endDate });
+    }
+    return ranges.sort((a, b) => a.startDate.localeCompare(b.startDate));
   },
 });

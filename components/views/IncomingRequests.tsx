@@ -4,11 +4,13 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useState, type ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
+import { rangesOverlap } from "@/convex/lib/dates";
 import { formatRange } from "@/lib/format";
+import { ApproveForm } from "../ApproveForm";
 import { LoanActivity } from "../LoanActivity";
 import { LoanStatusBadge } from "../LoanStatusBadge";
 import { useAction } from "../Toast";
-import { Button, Card, ConfirmDialog, EmptyState, ListSection as Section, LoadingList, PageHeader } from "../ui";
+import { Button, Card, ConfirmDialog, Dialog, EmptyState, ListSection as Section, LoadingList, PageHeader } from "../ui";
 import { useToday } from "../useToday";
 
 type Loan = FunctionReturnType<typeof api.loans.listIncoming>[number];
@@ -25,6 +27,11 @@ function LoanRow({ loan, today, actions }: { loan: Loan; today: string; actions?
           <p className="text-sm text-muted">
             {loan.borrowerName} · {formatRange(loan.startDate, loan.endDate)}
           </p>
+          {loan.pickupNote && (
+            <p className="mt-1 text-sm">
+              <span className="text-muted">Your pickup note:</span> {loan.pickupNote}
+            </p>
+          )}
           <LoanActivity items={loan.activity} viewer="owner" />
         </div>
         {actions && <div className="flex gap-2">{actions}</div>}
@@ -41,6 +48,17 @@ export function IncomingRequests() {
   const markReturned = useMutation(api.loans.markReturned);
   const { run, pending } = useAction();
   const [returning, setReturning] = useState<Loan | null>(null);
+  const [approving, setApproving] = useState<Loan | null>(null);
+
+  async function confirmApprove(pickupNote: string) {
+    if (approving === null) return;
+    const ok = await run(
+      "approve",
+      () => approve({ loanId: approving._id, pickupNote }),
+      `Approved for ${approving.borrowerName}.`,
+    );
+    if (ok) setApproving(null);
+  }
 
   async function confirmReturned() {
     if (returning === null) return;
@@ -98,10 +116,7 @@ export function IncomingRequests() {
                       <Button
                         variant="primary"
                         disabled={pending !== null}
-                        busy={pending === `approve:${loan._id}`}
-                        onClick={() =>
-                          run(`approve:${loan._id}`, () => approve({ loanId: loan._id }), `Approved for ${loan.borrowerName}.`)
-                        }
+                        onClick={() => setApproving(loan)}
                       >
                         Approve
                       </Button>
@@ -136,6 +151,27 @@ export function IncomingRequests() {
           )}
         </div>
       )}
+      <Dialog
+        open={approving !== null}
+        onClose={() => setApproving(null)}
+        title={`Approve ${approving?.borrowerName ?? ""}'s request?`}
+      >
+        {approving !== null && (
+          <ApproveForm
+            key={approving._id}
+            borrowerName={approving.borrowerName}
+            // Same rule as loans.approve: other pending requests for this tool
+            // with overlapping dates are declined.
+            overlapping={
+              waiting.filter((l) => l._id !== approving._id && l.toolId === approving.toolId && rangesOverlap(l, approving))
+                .length
+            }
+            busy={pending === "approve"}
+            onSubmit={confirmApprove}
+            onCancel={() => setApproving(null)}
+          />
+        )}
+      </Dialog>
       <ConfirmDialog
         open={returning !== null}
         title={`Mark ${returning?.toolName ?? "tool"} as returned?`}

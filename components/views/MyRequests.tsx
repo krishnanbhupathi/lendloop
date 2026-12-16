@@ -55,7 +55,16 @@ export function MyRequests() {
                         <h3 className="font-medium">{loan.toolName}</h3>
                         <LoanStatusBadge loan={loan} today={today} />
                       </div>
-                      <p className="text-sm text-muted">{formatRange(loan.startDate, loan.endDate)}</p>
+                      <p className="text-sm text-muted">
+                        {formatRange(loan.startDate, loan.endDate)}
+                        {/* Only present for the caller's approved loans (enforced in Convex). */}
+                        {loan.ownerName && <> · lent by {loan.ownerName}</>}
+                      </p>
+                      {loan.pickupNote && (
+                        <p className="mt-1 rounded-md bg-accent-soft px-2.5 py-1.5 text-sm">
+                          <span className="font-medium">Pickup:</span> {loan.pickupNote}
+                        </p>
+                      )}
                       {loan.status === "approved" && loan.endDate < today && (
                         <p className="mt-1 text-sm text-danger">Please return this to the owner as soon as you can.</p>
                       )}

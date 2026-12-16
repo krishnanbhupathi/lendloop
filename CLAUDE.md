@@ -13,6 +13,8 @@ LendLoop is a neighbourhood tool-lending board, built as the take-home assignmen
 1. **Authorization lives in Convex, never only in the UI.** Every query and mutation that touches user data checks `ctx.auth.getUserIdentity()` and the caller's role or ownership *inside the Convex function*. UI checks are only for hiding buttons.
 2. **Use the helpers in `convex/lib/auth.ts`** (`requireUser`, `requireAdmin`, `requireOwner`) instead of repeating checks inline.
 3. **Data minimisation.** The public tools query returns only `name`, `category` and availability: never owner ids, emails or descriptions. n8n payloads carry only the fields the workflow needs (ids, tool name, dates, the recipient's notification address). Never send whole documents.
+   - `tools.bookedRanges` returns only `startDate`/`endDate` of approved loans: no loan ids, names or other statuses.
+   - **Owner name and pickup note** (`loans.pickupNote`) are returned only to that loan's borrower and owner, and only while the loan is `approved` (never while requested, declined or cancelled). Enforced in the Convex queries (`loans.listMyRequests`, `loans.listIncoming`), not the UI. The note is optional, trimmed and at most 200 chars (validated in `loans.approve`), is cleared when the loan is returned, and never goes into n8n payloads, emails, the activity feed, the admin view or the public/browse lists.
 4. **No secrets in code or in exported n8n JSON.** Secrets go in `.env.local`, Convex environment variables (`npx convex env set`) and n8n credentials. Before exporting a workflow, check that the JSON has no credential values. `.env*` files are gitignored; commit `.env.example` with placeholder names only.
 5. **Every webhook is signed and verified.** Convex → n8n and n8n → Convex both use HMAC-SHA256 over the raw body plus a timestamp header, with a shared secret, a constant-time comparison and a 5-minute replay window. Reject unsigned, badly signed or stale requests with 401.
 6. **Write-backs are idempotent.** n8n → Convex calls carry an idempotency key (for example `reminder:{loanId}:{YYYY-MM-DD}`). Convex stores processed keys in an `automationEvents` table with a unique index and returns the existing result on a repeat. Retries must never create duplicate reminders or records.
@@ -23,9 +25,9 @@ LendLoop is a neighbourhood tool-lending board, built as the take-home assignmen
 ## Data model (convex/schema.ts)
 - `users`: clerkId (indexed), name, notifyEmail (optional), role: "user" | "admin", trustedLender: boolean
 - `tools`: ownerId, name, category (enum: power_tools, garden, kitchen, camping, cleaning, other), condition (enum), description, createdAt; index by_owner, by_category
-- `loans`: toolId, borrowerId, ownerId (denormalised for fast auth checks), startDate, endDate, status: "requested" | "approved" | "declined" | "returned" | "cancelled", returnedAt?; indexes by_tool, by_borrower, by_owner, by_status_endDate
+- `loans`: toolId, borrowerId, ownerId (denormalised for fast auth checks), startDate, endDate, status: "requested" | "approved" | "declined" | "returned" | "cancelled", returnedAt?, pickupNote? (owner's note to the approved borrower, max 200 chars; see rule 3); indexes by_tool, by_borrower, by_owner, by_status_endDate
 - `automationEvents`: idempotencyKey (unique index), loanId, type ("request_notification" | "overdue_reminder"), status ("sent" | "failed"), detail, createdAt. Powers the "Reminder sent 2 days ago" bonus.
-- `outboundWebhooks`: loanId, event, attempts, lastError, status. This is the retry queue for Convex → n8n calls.
+- `outboundWebhooks`: loanId, event, recipient ("owner" | "borrower"), attempts, lastError?, lastAttemptAt?, status ("pending" | "sent" | "failed"); indexes by_loan, by_status. This is the retry queue for Convex → n8n calls (one row per recipient; no email stored).
 
 ## Roles
 - **user:** create, edit and delete only their own tools; request to borrow others' tools; approve or decline requests on their own tools; mark their own loans returned; cancel their own pending requests.

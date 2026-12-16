@@ -1,7 +1,11 @@
 "use client";
 
+import { useQuery } from "convex/react";
 import { useState, type FormEvent } from "react";
-import { addDays, loanRangeError, MAX_DAYS_AHEAD, MAX_LOAN_DAYS } from "@/convex/lib/dates";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { addDays, loanRangeError, MAX_DAYS_AHEAD, MAX_LOAN_DAYS, rangesOverlap } from "@/convex/lib/dates";
+import { formatRange } from "@/lib/format";
 import { Button, Field, inputClass } from "./ui";
 
 /**
@@ -9,11 +13,13 @@ import { Button, Field, inputClass } from "./ui";
  * server so the user sees the same message before submitting.
  */
 export function RequestForm({
+  toolId,
   today,
   busy,
   onSubmit,
   onCancel,
 }: {
+  toolId: Id<"tools"> | null;
   today: string;
   busy: boolean;
   onSubmit: (range: { startDate: string; endDate: string }) => void;
@@ -25,7 +31,15 @@ export function RequestForm({
   // Captured once per open dialog; the server re-checks against its own clock.
   const [openedAt] = useState(Date.now);
 
-  const error = loanRangeError(startDate, endDate, openedAt);
+  // Dates only (no ids or names), so borrowers can pick free days up front.
+  const booked = useQuery(api.tools.bookedRanges, toolId ? { toolId } : "skip");
+  const upcoming = booked?.filter((range) => range.endDate >= today) ?? [];
+
+  const error =
+    loanRangeError(startDate, endDate, openedAt) ??
+    (upcoming.some((range) => rangesOverlap(range, { startDate, endDate }))
+      ? "Those dates overlap a booking. Pick free days."
+      : null);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -35,6 +49,16 @@ export function RequestForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+      {upcoming.length > 0 && (
+        <div className="rounded-md bg-warn-soft px-3 py-2 text-sm text-warn">
+          <p className="font-medium">Already booked</p>
+          <ul className="mt-0.5 list-inside list-disc">
+            {upcoming.map((range) => (
+              <li key={range.startDate}>{formatRange(range.startDate, range.endDate)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Field label="From" htmlFor="start-date">
           <input

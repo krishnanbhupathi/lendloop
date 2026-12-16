@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import { CATEGORY_LABELS, CONDITION_LABELS } from "@/lib/format";
@@ -75,12 +76,29 @@ export function MyListings() {
                     {CATEGORY_LABELS[tool.category]} · {CONDITION_LABELS[tool.condition]} condition
                   </p>
                   {tool.description && <p className="mt-1 text-sm text-muted">{tool.description}</p>}
+                  {tool.pendingRequests > 0 && (
+                    <Link href="/my/incoming" className="mt-1 inline-block text-sm text-accent underline">
+                      {tool.pendingRequests} pending {tool.pendingRequests === 1 ? "request" : "requests"}
+                    </Link>
+                  )}
                 </div>
-                <div className="flex gap-2">
-                  <Button onClick={() => setEditing({ mode: "edit", tool })}>Edit</Button>
-                  <Button variant="danger" onClick={() => setDeleting(tool)}>
-                    Delete
-                  </Button>
+                <div className="flex flex-col items-end gap-1">
+                  <div className="flex gap-2">
+                    <Button onClick={() => setEditing({ mode: "edit", tool })}>Edit</Button>
+                    <Button
+                      variant="danger"
+                      disabled={tool.hasApprovedLoan}
+                      aria-describedby={tool.hasApprovedLoan ? `no-delete-${tool._id}` : undefined}
+                      onClick={() => setDeleting(tool)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                  {tool.hasApprovedLoan && (
+                    <p id={`no-delete-${tool._id}`} className="text-xs text-muted">
+                      Can&apos;t delete while a loan is approved.
+                    </p>
+                  )}
                 </div>
               </Card>
             </li>
@@ -109,7 +127,7 @@ export function MyListings() {
       <ConfirmDialog
         open={deleting !== null}
         title={`Delete ${deleting?.name ?? "listing"}?`}
-        body="Pending requests for it will be cancelled. You can't delete a tool while it has an approved loan."
+        body="Pending requests for it will be cancelled and those borrowers notified."
         confirmLabel="Delete"
         busy={pending === "delete"}
         onConfirm={confirmDelete}

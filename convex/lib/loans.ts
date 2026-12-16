@@ -20,14 +20,19 @@ export function assertToday(today: string): void {
  * Scans only approved loans, which shrink as loans are returned.
  */
 export async function onLoanToolIds(ctx: Ctx, today: string): Promise<Set<Id<"tools">>> {
-  const ids = new Set<Id<"tools">>();
+  return new Set((await onLoanUntil(ctx, today)).keys());
+}
+
+/** Same as onLoanToolIds, with the end date of the loan each tool is out on. */
+export async function onLoanUntil(ctx: Ctx, today: string): Promise<Map<Id<"tools">, string>> {
+  const until = new Map<Id<"tools">, string>();
   const approved = ctx.db
     .query("loans")
     .withIndex("by_status_endDate", (q) => q.eq("status", "approved"));
   for await (const loan of approved) {
-    if (loan.startDate <= today) ids.add(loan.toolId);
+    if (loan.startDate <= today) until.set(loan.toolId, loan.endDate);
   }
-  return ids;
+  return until;
 }
 
 /** Approved loans on this tool whose dates overlap the given range. */

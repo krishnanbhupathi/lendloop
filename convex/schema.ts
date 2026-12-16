@@ -87,6 +87,10 @@ export default defineSchema({
     endDate: v.string(),
     status: loanStatusValidator,
     returnedAt: v.optional(v.number()),
+    // Optional note from the owner on approval (e.g. "collect from the porch").
+    // Readable only by this loan's owner and borrower, only while approved;
+    // cleared when the loan is returned. Never sent to n8n or shown to admins.
+    pickupNote: v.optional(v.string()),
   })
     .index("by_tool", ["toolId"])
     .index("by_borrower", ["borrowerId"])
