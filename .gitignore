@@ -48,3 +48,6 @@ next-env.d.ts
 .agents/
 .claude/skills/
 skills-lock.json
+
+# personal planning notes (kept locally, not part of the submission)
+BUILD-PLAN.md

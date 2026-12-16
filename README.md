@@ -8,6 +8,8 @@ LendLoop is a neighbourhood tool-lending board. Neighbours list tools they're ha
 
 **Stack:** Next.js 16 (App Router) · TypeScript (strict) · Clerk · Convex · n8n 2.50 · Tailwind CSS 4 · Vitest + convex-test.
 
+- [Reviewer quick tour (3 minutes)](#reviewer-quick-tour-3-minutes)
+- [Screenshots](#screenshots)
 - [How the live demo is hosted](#how-the-live-demo-is-hosted)
 - [Local setup](#local-setup)
 - [Environment variables](#environment-variables)
@@ -18,6 +20,22 @@ LendLoop is a neighbourhood tool-lending board. Neighbours list tools they're ha
 - [Reliability](#reliability)
 - [Known limitations](#known-limitations)
 - [What I'd change for production](#what-id-change-for-production)
+
+## Reviewer quick tour (3 minutes)
+
+1. Open the [live demo](https://lendloop-cyan.vercel.app) and sign up. It's a Clerk development instance, so any email address works.
+2. Under **My listings**, add a tool.
+3. Open an incognito window and sign up a second account.
+4. As the second account, find the tool under **Browse** and request it for some dates.
+5. Back in the first account, open **Incoming** and approve the request, adding a pickup note.
+6. As the second account, open **My requests**. The approved loan shows the owner's name and the pickup note, and its activity lines show that the emails were sent ("The owner was emailed about the request", "You were emailed about the approval").
+7. In the first account, mark the loan returned from **Incoming**.
+
+The admin dashboard (`/admin`) needs the admin role, which I can grant to a reviewer's account on request.
+
+## Screenshots
+
+_Screenshots will be added to `docs/screenshots/`._
 
 ## How the live demo is hosted
 
