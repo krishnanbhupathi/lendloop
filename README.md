@@ -153,15 +153,57 @@ The n8n workflows aren't covered by automated tests. They were verified by hand 
 
 ## Architecture
 
-```
-Browser (Next.js App Router, client components)
-   │  Clerk session ──▶ JWT template "convex" (role, name, email, email_verified)
-   ▼
-Convex  ── queries / mutations: all data and every authorization check
-   │      scheduled action: signed POST to n8n (outbox + retries)
-   │      HTTP actions: signed endpoints for n8n
-   ▼   ▲
-n8n (Docker) ── SMTP ──▶ Mailpit (local inbox)
+```mermaid
+flowchart LR
+    subgraph Browser["Browser · Next.js"]
+        PG["pages<br/>/ · /tools · /my/* · /admin"]
+        CK["Clerk sign-in"]
+        JWT["JWT template 'convex'<br/>role · name · email · email_verified"]
+        CP["ConvexProviderWithAuth<br/>lib/convexToken.ts"]
+        PG -->|sign in| CK
+        CK -->|getToken template 'convex'| JWT
+        JWT --> CP
+        PG --> CP
+    end
+
+    subgraph Convex
+        FN["queries / mutations<br/>users · tools · loans · admin"]
+        AU["convex/lib/auth.ts<br/>requireUser · requireOwner · requireAdmin"]
+        U[(users)]
+        T[(tools)]
+        L[(loans)]
+        EQ["enqueueNotification"]
+        OW[(outboundWebhooks)]
+        DL["automation.deliver<br/>scheduled action"]
+        HA["HTTP actions<br/>GET /overdue-loans<br/>POST /reminder-status<br/>POST /automation-event"]
+        AE[(automationEvents)]
+        FN --> AU
+        AU --> U & T & L
+        FN -->|same transaction| EQ
+        EQ --> OW
+        OW -->|scheduler.runAfter| DL
+        DL -.->|retry after 1 / 5 / 30 min| DL
+        DL -->|attempts · status| OW
+        HA -->|upsert by idempotency key| AE
+    end
+
+    subgraph Docker["Docker · n8n + Mailpit"]
+        NW["n8n: request notification<br/>verify HMAC"]
+        RW["n8n: overdue reminders<br/>cron 09:00"]
+        EW["n8n: error handler"]
+        MP["Mailpit<br/>local SMTP inbox"]
+        NW -->|email| MP
+        RW -->|per-loan email| MP
+        NW -.->|workflow fails| EW
+        RW -.->|workflow fails| EW
+        EW -->|alert email| MP
+    end
+
+    CP -->|JWT on every call| FN
+    DL -->|signed request · HMAC| NW
+    NW -->|202 accepted / 401| DL
+    NW -->|"signed POST /automation-event<br/>idempotency key"| HA
+    RW -->|"signed GET /overdue-loans, then<br/>signed POST /reminder-status<br/>idempotency key"| HA
 ```
 
 - **Next.js** renders the UI and talks to Convex directly. `components/ConvexClientProvider.tsx` uses `ConvexProviderWithAuth` and always fetches Clerk's `convex` JWT template (`lib/convexToken.ts`). There are no Next.js API routes. `proxy.ts` (Next.js 16's middleware) redirects signed-out visitors of app routes to Clerk sign-in, as a convenience only.
@@ -195,11 +237,36 @@ Each loan in My requests, Incoming and Admin also shows its **automation activit
 
 **Request notifications** (request created, approved, declined, cancelled, returned):
 
-```
-loan mutation ──(same transaction)──▶ outboundWebhooks row per recipient + scheduled automation.deliver
-automation.deliver ──signed POST──▶ n8n /webhook/lendloop-notify
-n8n: verify HMAC ──401 if invalid── otherwise 202 ──▶ compose email ──▶ SMTP (Mailpit)
-n8n ──signed POST /automation-event (sent | failed)──▶ Convex automationEvents
+```mermaid
+sequenceDiagram
+    autonumber
+    participant M as Convex mutation<br/>(request / approve / decline / cancel / return)
+    participant Q as outboundWebhooks
+    participant D as automation.deliver
+    participant N as n8n: request notification
+    participant S as Mailpit (SMTP)
+    participant H as Convex HTTP action<br/>POST /automation-event
+    participant E as automationEvents
+
+    M->>Q: insert row per recipient (same transaction)
+    M->>D: scheduler.runAfter(0)
+    D->>Q: load row, look up recipient email
+    D->>N: signed POST (HMAC: timestamp.METHOD.path.body)
+    alt signature invalid or stale
+        N-->>D: 401
+    else signature valid
+        N-->>D: 202 accepted
+        D->>Q: status = sent
+        N->>S: send email (node retries x3)
+        N->>H: signed POST {idempotencyKey, loanId, status: sent | failed}
+        H->>E: insert, or return existing record for the key
+        H-->>N: 200 created | duplicate | updated
+    end
+    opt delivery failed (non-2xx, timeout, network)
+        D->>Q: attempts + 1, lastError
+        D->>D: retry after 1 / 5 / 30 min
+        D->>E: after 4 attempts: status failed
+    end
 ```
 
 Who gets an email:
@@ -214,10 +281,28 @@ Requests that are auto-declined because an overlapping one was approved notify t
 
 **Overdue reminders** (daily at 09:00 in n8n's timezone, or on demand with "Run now"):
 
-```
-n8n ──signed GET /overdue-loans──▶ Convex (approved, unreturned, endDate before today UTC, no successful reminder today)
-n8n: one item per loan ──▶ reminder email to the borrower
-n8n ──signed POST /reminder-status (sent | failed, key reminder:{loanId}:{YYYY-MM-DD})──▶ Convex
+```mermaid
+sequenceDiagram
+    autonumber
+    participant R as n8n: overdue reminders<br/>(cron 09:00 or Run now)
+    participant H as Convex HTTP actions
+    participant E as automationEvents
+    participant S as Mailpit (SMTP)
+    participant X as n8n: error handler
+
+    R->>H: signed GET /overdue-loans
+    H->>E: skip loans with a sent reminder today
+    H-->>R: 200 {loans: [loanId, idempotencyKey, toolName, endDate, daysOverdue, recipientEmail]}
+    loop each overdue loan
+        R->>S: reminder email to the borrower
+        R->>H: signed POST /reminder-status<br/>key reminder:{loanId}:{YYYY-MM-DD}, sent | failed
+        H->>E: upsert by idempotency key
+        H-->>R: 200 created | duplicate | updated
+    end
+    opt workflow fails after node retries
+        R->>X: error workflow
+        X->>S: alert email to ops
+    end
 ```
 
 | Convex HTTP action | Purpose |
