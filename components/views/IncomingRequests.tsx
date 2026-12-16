@@ -2,13 +2,13 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
 import { formatRange } from "@/lib/format";
 import { LoanActivity } from "../LoanActivity";
 import { LoanStatusBadge } from "../LoanStatusBadge";
 import { useAction } from "../Toast";
-import { Button, Card, EmptyState, LoadingList, PageHeader, SectionTitle } from "../ui";
+import { Button, Card, ConfirmDialog, EmptyState, ListSection as Section, LoadingList, PageHeader } from "../ui";
 import { useToday } from "../useToday";
 
 type Loan = FunctionReturnType<typeof api.loans.listIncoming>[number];
@@ -33,15 +33,6 @@ function LoanRow({ loan, today, actions }: { loan: Loan; today: string; actions?
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section>
-      <SectionTitle>{title}</SectionTitle>
-      <ul className="space-y-3">{children}</ul>
-    </section>
-  );
-}
-
 export function IncomingRequests() {
   const today = useToday();
   const loans = useQuery(api.loans.listIncoming, {});
@@ -49,6 +40,17 @@ export function IncomingRequests() {
   const decline = useMutation(api.loans.decline);
   const markReturned = useMutation(api.loans.markReturned);
   const { run, pending } = useAction();
+  const [returning, setReturning] = useState<Loan | null>(null);
+
+  async function confirmReturned() {
+    if (returning === null) return;
+    const ok = await run(
+      "return",
+      () => markReturned({ loanId: returning._id }),
+      `${returning.toolName} marked as returned.`,
+    );
+    if (ok) setReturning(null);
+  }
 
   const header = <PageHeader title="Incoming requests" description="Requests and loans for the tools you lend." />;
   if (loans === undefined || today === null) {
@@ -117,13 +119,7 @@ export function IncomingRequests() {
                   loan={loan}
                   today={today}
                   actions={
-                    <Button
-                      busy={pending === `return:${loan._id}`}
-                      disabled={pending !== null}
-                      onClick={() =>
-                        run(`return:${loan._id}`, () => markReturned({ loanId: loan._id }), `${loan.toolName} marked as returned.`)
-                      }
-                    >
+                    <Button disabled={pending !== null} onClick={() => setReturning(loan)}>
                       Mark returned
                     </Button>
                   }
@@ -140,6 +136,17 @@ export function IncomingRequests() {
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={returning !== null}
+        title={`Mark ${returning?.toolName ?? "tool"} as returned?`}
+        body={`Only do this once you have it back. ${returning?.borrowerName ?? "The borrower"} will get an email, and this can't be undone.`}
+        confirmLabel="Yes, I have it back"
+        cancelLabel="Not yet"
+        confirmVariant="primary"
+        busy={pending === "return"}
+        onConfirm={confirmReturned}
+        onClose={() => setReturning(null)}
+      />
     </>
   );
 }

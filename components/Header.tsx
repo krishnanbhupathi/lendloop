@@ -46,9 +46,16 @@ function NavLink({ href, label, children }: { href: string; label: string; child
   );
 }
 
+/** App routes are signed-in only (proxy.ts), so the nav is coming. */
+const APP_ROUTES = ["/tools", "/my", "/admin"];
+
 export function Header() {
   const state = useCurrentUser();
+  const pathname = usePathname();
   const ready = state.status === "ready";
+  // Reserve the nav's space while auth loads on app routes, so the page
+  // doesn't jump down when it appears.
+  const navPlaceholder = state.status === "loading" && APP_ROUTES.some((r) => pathname.startsWith(r));
 
   return (
     <header className="border-b border-line bg-surface">
@@ -62,9 +69,15 @@ export function Header() {
               <Button variant="primary">Sign in</Button>
             </SignInButton>
           )}
-          {state.status !== "signedOut" && <UserButton />}
+          {state.status === "loading" && <div className="size-7 animate-pulse rounded-full bg-line" aria-hidden />}
+          {(state.status === "ready" || state.status === "error") && <UserButton />}
         </div>
       </div>
+      {navPlaceholder && (
+        <div className="mx-auto h-10 max-w-5xl px-4 pb-2" aria-hidden>
+          <div className="h-8 w-80 max-w-full animate-pulse rounded-md bg-line/60" />
+        </div>
+      )}
       {ready && (
         <nav aria-label="Main" className="mx-auto max-w-5xl overflow-x-auto px-3 pb-2">
           <div className="flex gap-1">

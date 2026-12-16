@@ -25,7 +25,7 @@ export function Button({
       {...props}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
-      className={`inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${BUTTON_STYLES[variant]} ${className}`}
+      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium sm:min-h-0 sm:py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${BUTTON_STYLES[variant]} ${className}`}
     >
       {busy && (
         <span className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
@@ -144,6 +144,8 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel = "Keep it",
+  confirmVariant = "danger",
   busy,
   onConfirm,
   onClose,
@@ -152,6 +154,8 @@ export function ConfirmDialog({
   title: string;
   body: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
+  confirmVariant?: "danger" | "primary";
   busy: boolean;
   onConfirm: () => void;
   onClose: () => void;
@@ -161,9 +165,9 @@ export function ConfirmDialog({
       <div className="text-sm text-muted">{body}</div>
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>
-          Keep it
+          {cancelLabel}
         </Button>
-        <Button variant="danger" busy={busy} onClick={onConfirm}>
+        <Button variant={confirmVariant} busy={busy} onClick={onConfirm}>
           {confirmLabel}
         </Button>
       </div>
@@ -200,4 +204,43 @@ export function Field({
       )}
     </div>
   );
+}
+
+/** A titled group of list items (e.g. "Waiting for you"). */
+export function ListSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <SectionTitle>{title}</SectionTitle>
+      <ul className="space-y-3">{children}</ul>
+    </section>
+  );
+}
+
+/** Text filter box; filtering itself happens in the caller. */
+export function SearchInput({
+  value,
+  onChange,
+  label,
+  placeholder,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  placeholder: string;
+}) {
+  return (
+    <input
+      type="search"
+      aria-label={label}
+      placeholder={placeholder}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={`${inputClass} sm:max-w-xs`}
+    />
+  );
+}
+
+/** Case-insensitive "contains" match for client-side filters. */
+export function matches(text: string, query: string): boolean {
+  return text.toLowerCase().includes(query.trim().toLowerCase());
 }

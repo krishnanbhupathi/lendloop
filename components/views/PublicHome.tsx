@@ -11,6 +11,10 @@ import { useToday } from "../useToday";
 
 function CallToAction() {
   const state = useCurrentUser();
+  if (state.status === "loading") {
+    // Same footprint as the button, so the hero doesn't shift when auth loads.
+    return <div className="mx-auto h-11 w-56 animate-pulse rounded-md bg-line/60" aria-hidden />;
+  }
   if (state.status === "signedOut") {
     return (
       <SignInButton mode="modal" fallbackRedirectUrl="/tools">

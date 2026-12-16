@@ -9,7 +9,7 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import { CATEGORIES, CATEGORY_LABELS, CONDITION_LABELS } from "@/lib/format";
 import { RequestForm } from "../RequestForm";
 import { useAction } from "../Toast";
-import { Badge, Button, Card, Dialog, EmptyState, LoadingList, PageHeader } from "../ui";
+import { Badge, Button, Card, Dialog, EmptyState, LoadingList, matches, PageHeader, SearchInput } from "../ui";
 import { useToday } from "../useToday";
 
 type Tool = FunctionReturnType<typeof api.tools.listAll>[number];
@@ -27,7 +27,7 @@ function CategoryFilter({
     ...CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c] })),
   ];
   return (
-    <div role="group" aria-label="Filter by category" className="mb-5 flex flex-wrap gap-2">
+    <div role="group" aria-label="Filter by category" className="flex flex-wrap gap-2">
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -36,7 +36,7 @@ function CategoryFilter({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(option.value)}
-            className={`rounded-full border px-3 py-1 text-sm transition-colors ${
+            className={`rounded-full border px-3 py-2 text-sm transition-colors sm:py-1 ${
               active ? "border-accent bg-accent-soft text-accent" : "border-line text-muted hover:text-foreground"
             }`}
           >
@@ -78,7 +78,15 @@ function ToolCard({ tool, onRequest }: { tool: Tool; onRequest: () => void }) {
 export function BrowseTools() {
   const today = useToday();
   const [category, setCategory] = useState<Category | undefined>(undefined);
-  const tools = useQuery(api.tools.listAll, today ? { today, category } : "skip");
+  const [search, setSearch] = useState("");
+  const fresh = useQuery(api.tools.listAll, today ? { today, category } : "skip");
+  // Keep showing the previous category's results while the next one loads,
+  // instead of flashing back to skeletons on every filter click. (Setting
+  // state during render is React's documented pattern for this.)
+  const [shown, setShown] = useState(fresh);
+  if (fresh !== undefined && fresh !== shown) setShown(fresh);
+  const stale = fresh === undefined && shown !== undefined;
+  const tools = shown?.filter((tool) => matches(tool.name, search));
   const [requesting, setRequesting] = useState<Tool | null>(null);
   const request = useMutation(api.loans.request);
   const { run, pending } = useAction();
@@ -96,19 +104,29 @@ export function BrowseTools() {
   return (
     <>
       <PageHeader title="Browse tools" description="Borrow from neighbours. Unavailable tools can still be booked for later dates." />
-      <CategoryFilter value={category} onChange={setCategory} />
+      <div className="mb-5 space-y-3">
+        <SearchInput value={search} onChange={setSearch} label="Search tools by name" placeholder="Search by name…" />
+        <CategoryFilter value={category} onChange={setCategory} />
+      </div>
       {tools === undefined || today === null ? (
         <LoadingList />
       ) : tools.length === 0 ? (
-        <EmptyState title={category ? `No ${CATEGORY_LABELS[category].toLowerCase()} tools yet` : "No tools listed yet"}>
-          Got one to share?{" "}
-          <Link href="/my/listings" className="text-accent underline">
-            List a tool
-          </Link>
-          .
-        </EmptyState>
+        search.trim() ? (
+          <EmptyState title={`No tools match "${search.trim()}"`}>Try another name or category.</EmptyState>
+        ) : (
+          <EmptyState title={category ? `No ${CATEGORY_LABELS[category].toLowerCase()} tools yet` : "No tools listed yet"}>
+            Got one to share?{" "}
+            <Link href="/my/listings" className="text-accent underline">
+              List a tool
+            </Link>
+            .
+          </EmptyState>
+        )
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          aria-busy={stale}
+          className={`grid gap-3 transition-opacity sm:grid-cols-2 lg:grid-cols-3 ${stale ? "opacity-60" : ""}`}
+        >
           {tools.map((tool) => (
             <ToolCard key={tool._id} tool={tool} onRequest={() => setRequesting(tool)} />
           ))}

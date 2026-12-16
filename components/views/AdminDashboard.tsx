@@ -8,7 +8,7 @@ import { CATEGORY_LABELS, formatRange } from "@/lib/format";
 import { LoanActivity } from "../LoanActivity";
 import { LoanStatusBadge } from "../LoanStatusBadge";
 import { useAction } from "../Toast";
-import { Badge, Button, Card, ConfirmDialog, EmptyState, LoadingList, PageHeader, SectionTitle } from "../ui";
+import { Badge, Button, Card, ConfirmDialog, EmptyState, LoadingList, matches, PageHeader, SearchInput, SectionTitle } from "../ui";
 import { useToday } from "../useToday";
 
 type Listing = FunctionReturnType<typeof api.tools.listAll>[number];
@@ -17,34 +17,40 @@ function Users() {
   const users = useQuery(api.admin.listUsers, {});
   const setTrusted = useMutation(api.admin.setTrustedLender);
   const { run, pending } = useAction();
+  const [search, setSearch] = useState("");
 
   if (users === undefined) return <LoadingList rows={2} />;
   if (users.length === 0) return <EmptyState title="No users yet" />;
+  const shown = users.filter((user) => matches(user.name, search));
   return (
-    <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-      {users.map((user) => (
-        <li key={user._id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="font-medium">{user.name}</span>
-            {user.role === "admin" && <Badge>Admin</Badge>}
-            {user.trustedLender && <Badge tone="accent">✓ Trusted lender</Badge>}
-          </div>
-          <Button
-            variant={user.trustedLender ? "ghost" : "secondary"}
-            busy={pending === user._id}
-            onClick={() =>
-              run(
-                user._id,
-                () => setTrusted({ userId: user._id, trusted: !user.trustedLender }),
-                user.trustedLender ? `${user.name} is no longer a trusted lender.` : `${user.name} is now a trusted lender.`,
-              )
-            }
-          >
-            {user.trustedLender ? "Remove trusted" : "Mark trusted"}
-          </Button>
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-3">
+      <SearchInput value={search} onChange={setSearch} label="Search users" placeholder="Search users by name…" />
+      {shown.length === 0 && <p className="text-sm text-muted">No users match.</p>}
+      <ul className="divide-y divide-line rounded-lg border border-line bg-surface empty:hidden">
+        {shown.map((user) => (
+          <li key={user._id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="flex items-center gap-2">
+              <span className="font-medium">{user.name}</span>
+              {user.role === "admin" && <Badge>Admin</Badge>}
+              {user.trustedLender && <Badge tone="accent">✓ Trusted lender</Badge>}
+            </div>
+            <Button
+              variant={user.trustedLender ? "ghost" : "secondary"}
+              busy={pending === user._id}
+              onClick={() =>
+                run(
+                  user._id,
+                  () => setTrusted({ userId: user._id, trusted: !user.trustedLender }),
+                  user.trustedLender ? `${user.name} is no longer a trusted lender.` : `${user.name} is now a trusted lender.`,
+                )
+              }
+            >
+              {user.trustedLender ? "Remove trusted" : "Mark trusted"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -54,6 +60,7 @@ function Listings() {
   const removeListing = useMutation(api.admin.removeAnyListing);
   const { run, pending } = useAction();
   const [removing, setRemoving] = useState<Listing | null>(null);
+  const [search, setSearch] = useState("");
 
   async function confirmRemove() {
     if (removing === null) return;
@@ -63,10 +70,13 @@ function Listings() {
 
   if (tools === undefined) return <LoadingList rows={2} />;
   if (tools.length === 0) return <EmptyState title="No listings" />;
+  const shown = tools.filter((tool) => matches(tool.name, search));
   return (
-    <>
-      <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-        {tools.map((tool) => (
+    <div className="space-y-3">
+      <SearchInput value={search} onChange={setSearch} label="Search listings" placeholder="Search listings by name…" />
+      {shown.length === 0 && <p className="text-sm text-muted">No listings match.</p>}
+      <ul className="divide-y divide-line rounded-lg border border-line bg-surface empty:hidden">
+        {shown.map((tool) => (
           <li key={tool._id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div>
               <span className="font-medium">{tool.name}</span>
@@ -87,7 +97,7 @@ function Listings() {
         onConfirm={confirmRemove}
         onClose={() => setRemoving(null)}
       />
-    </>
+    </div>
   );
 }
 
