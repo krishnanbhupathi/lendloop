@@ -35,7 +35,21 @@ The admin dashboard (`/admin`) needs the admin role, which I can grant to a revi
 
 ## Screenshots
 
-_Screenshots will be added to `docs/screenshots/`._
+**Dashboard:** the signed-in home page, with counts of requests waiting for you, active loans and your pending requests.
+
+![Signed-in dashboard](docs/screenshots/dashboard.jpg)
+
+**Browse:** name search, category filter and availability.
+
+![Browse tools](docs/screenshots/browse.jpg)
+
+**Incoming:** an approved loan with the pickup note and the n8n activity lines.
+
+![Incoming requests](docs/screenshots/incoming.jpg)
+
+**Admin:** users with their trusted state, listings by owner, and all loans with automation status.
+
+![Admin dashboard](docs/screenshots/admin.jpg)
 
 ## How the live demo is hosted
 
