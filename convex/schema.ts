@@ -46,6 +46,8 @@ export const webhookEventValidator = v.union(
   v.literal("loan_returned"),
 );
 
+export const recipientValidator = v.union(v.literal("owner"), v.literal("borrower"));
+
 export const outboundWebhookStatusValidator = v.union(
   v.literal("pending"),
   v.literal("sent"),
@@ -104,12 +106,16 @@ export default defineSchema({
     .index("by_idempotencyKey", ["idempotencyKey"])
     .index("by_loan", ["loanId"]),
 
-  // Retry queue for Convex -> n8n webhook calls.
+  // Retry queue for Convex -> n8n webhook calls. One row per recipient.
+  // The recipient's email is looked up at send time rather than stored here,
+  // so the queue holds no personal data and always uses the current address.
   outboundWebhooks: defineTable({
     loanId: v.id("loans"),
     event: webhookEventValidator,
+    recipient: recipientValidator,
     attempts: v.number(),
     lastError: v.optional(v.string()),
+    lastAttemptAt: v.optional(v.number()),
     status: outboundWebhookStatusValidator,
   })
     .index("by_loan", ["loanId"])

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
+import { enqueueNotification } from "./automation";
 import { requireOwner, requireUser } from "./lib/auth";
 import { earliestBookableDate, loanRangeError, rangesOverlap } from "./lib/dates";
 import { appError } from "./lib/errors";
@@ -51,7 +52,7 @@ export const request = mutation({
       }
     }
 
-    return await ctx.db.insert("loans", {
+    const loanId = await ctx.db.insert("loans", {
       toolId,
       borrowerId: me._id,
       ownerId: tool.ownerId,
@@ -59,6 +60,8 @@ export const request = mutation({
       endDate,
       status: "requested",
     });
+    await enqueueNotification(ctx, loanId, "loan_requested");
+    return loanId;
   },
 });
 
@@ -79,6 +82,7 @@ export const approve = mutation({
       throw appError("CONFLICT", "Another loan is already approved for those dates.");
     }
     await ctx.db.patch("loans", loanId, { status: "approved" });
+    await enqueueNotification(ctx, loanId, "loan_approved");
 
     // Other pending requests for these dates can no longer be approved, so
     // decline them now rather than leave borrowers waiting.
@@ -87,6 +91,7 @@ export const approve = mutation({
       .withIndex("by_tool", (q) => q.eq("toolId", loan.toolId))) {
       if (other._id !== loanId && other.status === "requested" && rangesOverlap(other, loan)) {
         await ctx.db.patch("loans", other._id, { status: "declined" });
+        await enqueueNotification(ctx, other._id, "loan_declined");
       }
     }
     return null;
@@ -101,6 +106,7 @@ export const decline = mutation({
     await requireOwner(ctx, loan.ownerId);
     assertStatus(loan, "requested", "declined");
     await ctx.db.patch("loans", loanId, { status: "declined" });
+    await enqueueNotification(ctx, loanId, "loan_declined");
     return null;
   },
 });
@@ -114,6 +120,7 @@ export const markReturned = mutation({
     await requireOwner(ctx, loan.ownerId);
     assertStatus(loan, "approved", "marked returned");
     await ctx.db.patch("loans", loanId, { status: "returned", returnedAt: Date.now() });
+    await enqueueNotification(ctx, loanId, "loan_returned");
     return null;
   },
 });
@@ -127,6 +134,7 @@ export const cancel = mutation({
     await requireOwner(ctx, loan.borrowerId);
     assertStatus(loan, "requested", "cancelled");
     await ctx.db.patch("loans", loanId, { status: "cancelled" });
+    await enqueueNotification(ctx, loanId, "loan_cancelled");
     return null;
   },
 });

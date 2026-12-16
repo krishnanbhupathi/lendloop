@@ -27,6 +27,20 @@ n8n via docker-compose *(planned)*.
 | `CONVEX_DEPLOYMENT`, `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL` | `.env.local` (written by `npx convex dev`) | Convex deployment |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | `.env.local` | Clerk |
 | `CLERK_JWT_ISSUER_DOMAIN` | Convex env (`npx convex env set`) | Issuer Convex trusts for Clerk JWTs |
+| `LENDLOOP_HMAC_SECRET` | Convex env **and** n8n | Shared HMAC secret for both directions (`openssl rand -hex 32`) |
+| `N8N_NOTIFY_WEBHOOK_URL` | Convex env | n8n production webhook URL for request notifications |
+| `LENDLOOP_CONVEX_SITE_URL` | n8n (docker-compose env) | Convex HTTP-actions base URL as seen from the n8n container |
+
+**URLs for local development** (Convex local deployment on the host, n8n in Docker):
+
+| Direction | URL | Why |
+|---|---|---|
+| Convex → n8n | `http://localhost:5678/webhook/lendloop-notify` | The local Convex backend runs on the host; n8n publishes port 5678 there |
+| n8n → Convex | `http://host.docker.internal:3211` | Inside the container `localhost` is n8n itself; 3211 is the local HTTP-actions port (`NEXT_PUBLIC_CONVEX_SITE_URL`) |
+
+With a cloud Convex deployment, n8n → Convex uses `https://<deployment>.convex.site`, and Convex → n8n needs a publicly reachable n8n URL.
+
+The Convex env vars are declared (optional, typed) in `convex/convex.config.ts`. If they are missing, webhook delivery fails visibly (retried, then recorded as `failed`) and the HTTP endpoints answer 500 instead of accepting unsigned calls.
 
 `.env*` is gitignored. `.env.example` lists the names only.
 
@@ -38,7 +52,19 @@ n8n via docker-compose *(planned)*.
 
 - **Next.js** renders the UI. It talks to Convex directly through `ConvexProviderWithClerk`, which attaches the Clerk JWT to every call.
 - **Convex** holds all data and business rules: `users.ts`, `tools.ts`, `loans.ts`, `admin.ts`. Shared rules live in small pure modules in `convex/lib/`.
-- **n8n** for notifications and overdue reminders *(planned)*.
+- **n8n** for notifications and overdue reminders. The n8n workflows are *(planned)*; the Convex side is in place:
+
+```
+loan mutation ──(same transaction)──▶ outboundWebhooks row + scheduled deliver
+deliver (action) ──signed POST──▶ n8n webhook ──▶ email ──signed POST /automation-event──▶ Convex
+n8n daily schedule ──signed GET /overdue-loans──▶ Convex ──▶ remind each borrower ──signed POST /reminder-status──▶ Convex
+```
+
+| Endpoint (Convex HTTP action) | Purpose |
+|---|---|
+| `GET /overdue-loans` | Approved, unreturned loans past `endDate` with no successful reminder today |
+| `POST /reminder-status` | Write back an overdue reminder result (`overdue_reminder` event) |
+| `POST /automation-event` | Write back a request-notification result (`request_notification` event) |
 
 ### UI
 
@@ -93,7 +119,33 @@ n8n via docker-compose *(planned)*.
 6. **Admin functions all live in `convex/admin.ts`,** including the all-loans view, so every privileged entry point is in one file.
 7. **Users are keyed by `clerkId` (the JWT `subject`).** With a single Clerk issuer this is equivalent to Convex's `tokenIdentifier`.
 
-HMAC-signed webhooks, idempotent write-backs and the retry queue *(planned)*.
+
+### Integration security (Convex ↔ n8n)
+
+- **HMAC both ways.** Every request in either direction carries two headers (`convex/lib/hmac.ts`, Web Crypto):
+  - `x-lendloop-timestamp`: unix seconds.
+  - `x-lendloop-signature`: `hex(HMAC_SHA256(secret, "{timestamp}.{METHOD}.{path}.{rawBody}"))`, where `path` is the URL path plus query string.
+  - The timestamp is part of the signed string, and requests more than 5 minutes old or in the future are rejected, which limits replays.
+  - Method and path are signed too, so a captured request can't be replayed against a different endpoint, even within the window.
+  - Signatures are checked with `crypto.subtle.verify`, which compares in constant time.
+  - Unsigned, badly signed and stale requests get a bare `401`. The reason is logged but not revealed.
+  - A test pins the signature to an `openssl`/Node reference value, so the n8n side (Node `crypto`) is guaranteed to match.
+- **Minimal payloads.** A notification carries only `loanId`, `event`, `recipient`, `toolName`, `startDate`, `endDate`, `recipientEmail` and its `idempotencyKey`. A test asserts the exact field set. The queue row stores no email: the address is looked up at send time.
+- **Idempotent write-backs.**
+  - `automationEvents.idempotencyKey` is unique, enforced by an index lookup inside a serialisable mutation. A repeat returns the existing record with `200`, so n8n retries are safe.
+  - The key must match the endpoint and name the same loan as the body (`notify:{loanId}:{event}:{recipient}`, `reminder:{loanId}:{YYYY-MM-DD}`), so a caller can't block or overwrite another loan's record.
+  - The only allowed change is `failed → sent`, so a successful re-run can correct an earlier failure.
+- **Input limits.** Bodies are capped at 10 KB, fields are type-checked by hand (HTTP bodies are untrusted JSON), and `detail` is truncated to 500 characters rather than rejected, so error reports are never lost.
+
+## Reliability
+
+- **Transactional outbox.** A loan change and its `outboundWebhooks` row are written in the same mutation. If the change rolls back, nothing is sent. If it commits, delivery is always attempted.
+- **Retries with backoff.** `automation.deliver` retries failed calls after 1, 5 and 30 minutes (4 attempts in total), with a 10-second timeout per call. Each attempt records `attempts`, `lastError` and `lastAttemptAt`.
+- **Visible failures.** When attempts run out, the row is marked `failed` and a `failed` automation event is recorded for the loan. These cases also fail visibly rather than silently:
+  - Missing configuration is retried, then recorded as failed.
+  - A recipient without a verified email fails at once with a clear reason.
+  - Overdue loans whose borrower has no address are counted in `skippedNoAddress`.
+- **Overdue reminders.** A failed reminder doesn't stop the loan from being offered again the same day. A successful one does.
 
 ## What I'd change for production
 

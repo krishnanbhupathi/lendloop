@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { enqueueNotification } from "../automation";
 import { isIsoDate, rangesOverlap } from "./dates";
 import { appError } from "./errors";
 
@@ -88,6 +89,7 @@ export async function deleteTool(ctx: MutationCtx, tool: Doc<"tools">): Promise<
     .withIndex("by_tool", (q) => q.eq("toolId", tool._id))) {
     if (loan.status === "requested") {
       await ctx.db.patch("loans", loan._id, { status: "cancelled" });
+      await enqueueNotification(ctx, loan._id, "loan_cancelled");
     }
   }
   await ctx.db.delete("tools", tool._id);
