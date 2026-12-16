@@ -62,3 +62,10 @@ export function formatRange(startDate: string, endDate: string): string {
 export function isOverdue(loan: { status: LoanStatus; endDate: string }, today: string): boolean {
   return loan.status === "approved" && loan.endDate < today;
 }
+
+const momentFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/** Formats a stored timestamp (e.g. returnedAt) as a date in the viewer's timezone. */
+export function formatTimestampDate(ms: number): string {
+  return momentFormat.format(new Date(ms));
+}

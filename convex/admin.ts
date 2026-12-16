@@ -28,7 +28,11 @@ export const setTrustedLender = mutation({
   args: { userId: v.id("users"), trusted: v.boolean() },
   returns: v.null(),
   handler: async (ctx, { userId, trusted }) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
+    // An admin vouching for themselves would defeat the point of the badge.
+    if (admin._id === userId) {
+      throw appError("FORBIDDEN", "You can't change your own Trusted Lender status.");
+    }
     const user = await ctx.db.get("users", userId);
     if (user === null) throw appError("NOT_FOUND", "That user no longer exists.");
     await ctx.db.patch("users", userId, { trustedLender: trusted });

@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import { CATEGORY_LABELS, formatRange } from "@/lib/format";
+import { useCurrentUser } from "../CurrentUser";
 import { LoanActivity } from "../LoanActivity";
 import { LoanStatusBadge } from "../LoanStatusBadge";
 import { useAction } from "../Toast";
@@ -14,6 +15,8 @@ import { useToday } from "../useToday";
 type Listing = FunctionReturnType<typeof api.admin.listListings>[number];
 
 function Users() {
+  const me = useCurrentUser();
+  const myId = me.status === "ready" ? me.user._id : null;
   const users = useQuery(api.admin.listUsers, {});
   const setTrusted = useMutation(api.admin.setTrustedLender);
   const { run, pending } = useAction();
@@ -29,24 +32,33 @@ function Users() {
       <ul className="divide-y divide-line rounded-lg border border-line bg-surface empty:hidden">
         {shown.map((user) => (
           <li key={user._id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span className="font-medium">{user.name}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">
+                {user.name}
+                {user._id === myId && <span className="ml-1 font-normal text-muted">(you)</span>}
+              </span>
               {user.role === "admin" && <Badge>Admin</Badge>}
-              {user.trustedLender && <Badge tone="accent">✓ Trusted lender</Badge>}
+              {/* State is always shown, not only when trusted. */}
+              {user.trustedLender ? <Badge tone="accent">✓ Trusted lender</Badge> : <Badge>Not trusted</Badge>}
             </div>
-            <Button
-              variant={user.trustedLender ? "ghost" : "secondary"}
-              busy={pending === user._id}
-              onClick={() =>
-                run(
-                  user._id,
-                  () => setTrusted({ userId: user._id, trusted: !user.trustedLender }),
-                  user.trustedLender ? `${user.name} is no longer a trusted lender.` : `${user.name} is now a trusted lender.`,
-                )
-              }
-            >
-              {user.trustedLender ? "Remove trusted" : "Mark trusted"}
-            </Button>
+            {/* Hidden on your own row; Convex also refuses self-changes. */}
+            {user._id !== myId && (
+              <Button
+                variant={user.trustedLender ? "ghost" : "secondary"}
+                busy={pending === user._id}
+                onClick={() =>
+                  run(
+                    user._id,
+                    () => setTrusted({ userId: user._id, trusted: !user.trustedLender }),
+                    user.trustedLender
+                      ? `${user.name} is no longer a trusted lender.`
+                      : `${user.name} is now a trusted lender.`,
+                  )
+                }
+              >
+                {user.trustedLender ? "Remove trusted" : "Mark trusted"}
+              </Button>
+            )}
           </li>
         ))}
       </ul>
@@ -107,37 +119,64 @@ function AllLoans() {
   const loans = useQuery(api.admin.listAllLoans, {});
   if (loans === undefined || today === null) return <LoadingList rows={2} />;
   if (loans.length === 0) return <EmptyState title="No loans yet" />;
+  const automation = (loan: (typeof loans)[number]) =>
+    loan.activity.length > 0 ? (
+      <LoanActivity items={loan.activity} viewer="admin" />
+    ) : (
+      <span className="text-muted" aria-label="No automation yet">
+        —
+      </span>
+    );
   return (
-    <Card className="overflow-x-auto p-0">
-      <table className="w-full text-left text-sm">
-        <thead className="border-b border-line text-xs uppercase tracking-wide text-muted">
-          <tr>
-            <th className="px-4 py-2 font-medium">Tool</th>
-            <th className="px-4 py-2 font-medium">Owner</th>
-            <th className="px-4 py-2 font-medium">Borrower</th>
-            <th className="px-4 py-2 font-medium">Dates</th>
-            <th className="px-4 py-2 font-medium">Status</th>
-            <th className="px-4 py-2 font-medium">Automation</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line">
-          {loans.map((loan) => (
-            <tr key={loan._id}>
-              <td className="px-4 py-2 font-medium">{loan.toolName}</td>
-              <td className="px-4 py-2">{loan.ownerName}</td>
-              <td className="px-4 py-2">{loan.borrowerName}</td>
-              <td className="whitespace-nowrap px-4 py-2 text-muted">{formatRange(loan.startDate, loan.endDate)}</td>
-              <td className="px-4 py-2">
+    <>
+      {/* Phones: one card per loan; the table needs more width than they have. */}
+      <ul className="space-y-3 sm:hidden">
+        {loans.map((loan) => (
+          <li key={loan._id}>
+            <Card className="space-y-1 text-sm">
+              <div className="flex items-start justify-between gap-2">
+                <span className="font-medium">{loan.toolName}</span>
                 <LoanStatusBadge loan={loan} today={today} />
-              </td>
-              <td className="min-w-64 px-4 py-2">
-                <LoanActivity items={loan.activity} viewer="admin" />
-              </td>
+              </div>
+              <p className="text-muted">{formatRange(loan.startDate, loan.endDate)}</p>
+              <p>
+                <span className="text-muted">Owner</span> {loan.ownerName} ·{" "}
+                <span className="text-muted">Borrower</span> {loan.borrowerName}
+              </p>
+              <div>{automation(loan)}</div>
+            </Card>
+          </li>
+        ))}
+      </ul>
+      <Card className="hidden overflow-x-auto p-0 sm:block">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-line text-xs uppercase tracking-wide text-muted">
+            <tr>
+              <th className="px-4 py-2 font-medium">Tool</th>
+              <th className="px-4 py-2 font-medium">Owner</th>
+              <th className="px-4 py-2 font-medium">Borrower</th>
+              <th className="px-4 py-2 font-medium">Dates</th>
+              <th className="px-4 py-2 font-medium">Status</th>
+              <th className="px-4 py-2 font-medium">Automation</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {loans.map((loan) => (
+              <tr key={loan._id}>
+                <td className="px-4 py-2 font-medium">{loan.toolName}</td>
+                <td className="px-4 py-2">{loan.ownerName}</td>
+                <td className="px-4 py-2">{loan.borrowerName}</td>
+                <td className="whitespace-nowrap px-4 py-2 text-muted">{formatRange(loan.startDate, loan.endDate)}</td>
+                <td className="px-4 py-2">
+                  <LoanStatusBadge loan={loan} today={today} />
+                </td>
+                <td className="min-w-64 px-4 py-2">{automation(loan)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </>
   );
 }
 

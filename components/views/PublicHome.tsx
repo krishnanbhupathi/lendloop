@@ -8,6 +8,7 @@ import { CATEGORY_LABELS } from "@/lib/format";
 import { useCurrentUser } from "../CurrentUser";
 import { Badge, Button, EmptyState, LoadingList, SectionTitle } from "../ui";
 import { useToday } from "../useToday";
+import { SignedInHome } from "./SignedInHome";
 
 function CallToAction() {
   const state = useCurrentUser();
@@ -71,8 +72,12 @@ function AvailableTools() {
 }
 
 export function PublicHome() {
+  const state = useCurrentUser();
   return (
     <div className="space-y-12">
+      {state.status === "ready" ? (
+        <SignedInHome user={state.user} />
+      ) : (
       <section className="pt-8 text-center sm:pt-14">
         <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
           Lend<span className="text-accent">Loop</span>
@@ -86,6 +91,7 @@ export function PublicHome() {
           <CallToAction />
         </div>
       </section>
+      )}
       <section>
         <SectionTitle>Available in the neighbourhood</SectionTitle>
         <AvailableTools />

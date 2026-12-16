@@ -57,6 +57,21 @@ describe("admin abilities", () => {
     expect((await t.run((ctx) => ctx.db.get("users", alice.id)))?.trustedLender).toBe(false);
   });
 
+  test("can't change their own Trusted Lender status, in either direction", async () => {
+    const { t, admin } = await scenario();
+    await expectError(
+      admin.as.mutation(api.admin.setTrustedLender, { userId: admin.id, trusted: true }),
+      "FORBIDDEN",
+    );
+    // Even if it was set some other way, they can't remove it themselves either.
+    await t.run((ctx) => ctx.db.patch("users", admin.id, { trustedLender: true }));
+    await expectError(
+      admin.as.mutation(api.admin.setTrustedLender, { userId: admin.id, trusted: false }),
+      "FORBIDDEN",
+    );
+    expect((await t.run((ctx) => ctx.db.get("users", admin.id)))?.trustedLender).toBe(true);
+  });
+
   test("can view all loans and users, without emails", async () => {
     const { admin, bob, toolId } = await scenario();
     await bob.as.mutation(api.loans.request, { toolId, startDate: inDays(1), endDate: inDays(2) });

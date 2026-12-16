@@ -5,7 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useState, type ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
 import { rangesOverlap } from "@/convex/lib/dates";
-import { formatRange } from "@/lib/format";
+import { formatRange, formatTimestampDate } from "@/lib/format";
 import { ApproveForm } from "../ApproveForm";
 import { LoanActivity } from "../LoanActivity";
 import { LoanStatusBadge } from "../LoanStatusBadge";
@@ -26,6 +26,9 @@ function LoanRow({ loan, today, actions }: { loan: Loan; today: string; actions?
           </div>
           <p className="text-sm text-muted">
             {loan.borrowerName} · {formatRange(loan.startDate, loan.endDate)}
+            {loan.status === "returned" && loan.returnedAt !== undefined && (
+              <> · Returned {formatTimestampDate(loan.returnedAt)}</>
+            )}
           </p>
           {loan.pickupNote && (
             <p className="mt-1 text-sm">
