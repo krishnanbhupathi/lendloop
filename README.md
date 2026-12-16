@@ -2,10 +2,13 @@
 
 Borrow what you need. Lend what you don't.
 
+**Live demo:** https://lendloop-cyan.vercel.app · **Repo:** https://github.com/krishnanbhupathi/lendloop
+
 LendLoop is a neighbourhood tool-lending board. Neighbours list tools they're happy to lend, others request them for specific dates, and owners approve, decline and mark loans returned. Request updates and overdue reminders are sent by email through n8n.
 
 **Stack:** Next.js 16 (App Router) · TypeScript (strict) · Clerk · Convex · n8n 2.50 · Tailwind CSS 4 · Vitest + convex-test.
 
+- [How the live demo is hosted](#how-the-live-demo-is-hosted)
 - [Local setup](#local-setup)
 - [Environment variables](#environment-variables)
 - [Running the tests](#running-the-tests)
@@ -15,6 +18,13 @@ LendLoop is a neighbourhood tool-lending board. Neighbours list tools they're ha
 - [Reliability](#reliability)
 - [Known limitations](#known-limitations)
 - [What I'd change for production](#what-id-change-for-production)
+
+## How the live demo is hosted
+
+- **App and data:** the Next.js app runs on Vercel and uses the Convex cloud production deployment (`laudable-cricket-222`). Sign-in uses a Clerk development instance, so a dev banner is shown and anyone can sign up with an email address.
+- **Email automation:** n8n and Mailpit run in Docker on my laptop. Convex reaches n8n through a Cloudflare quick tunnel. Emails land in my local Mailpit, so reviewers won't receive real emails. Each loan's activity lines show whether its notification was sent.
+- **If my laptop is offline:** notifications are retried after 1, 5 and 30 minutes and then show as failed on the loan, and that day's overdue reminders don't run. Nothing else in the app is affected.
+- **Admin role:** set through Clerk public metadata (`{"role": "admin"}`). I can grant a reviewer admin access on request.
 
 ## Local setup
 
@@ -410,6 +420,7 @@ sequenceDiagram
 - **One shared HMAC secret** covers both directions, and there's no rotation mechanism.
 - **Email goes to Mailpit only.** There's no real email provider. Display names come from Clerk; a user without a name shows as "Neighbour".
 - **No user-facing account deletion or data export.**
+- **The demo's n8n depends on my laptop** and a temporary Cloudflare quick-tunnel URL, which changes whenever the tunnel restarts.
 - **The n8n workflows have no automated tests,** and there are no end-to-end browser tests.
 
 ## What I'd change for production
