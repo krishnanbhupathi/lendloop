@@ -1,8 +1,12 @@
-import { clerkMiddleware } from "@clerk/nextjs/server";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-// Makes Clerk session state available to server code. Route protection here is
-// only a convenience; real authorization is enforced inside Convex functions.
-export default clerkMiddleware();
+const isSignedInRoute = createRouteMatcher(["/tools(.*)", "/my(.*)", "/admin(.*)"]);
+
+// Sends signed-out visitors of app pages to sign-in instead of an empty page.
+// This is a UX convenience only: authorization is enforced inside Convex.
+export default clerkMiddleware(async (auth, req) => {
+  if (isSignedInRoute(req)) await auth.protect();
+});
 
 export const config = {
   matcher: [

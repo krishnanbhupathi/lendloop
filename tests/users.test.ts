@@ -57,6 +57,20 @@ describe("users.store", () => {
     expect(rows[0].role).toBe("user");
   });
 
+  // Regression: a session token without template claims synced the admin as
+  // "user"; once the template token arrives, the row must be promoted.
+  test("promotes a row stored as user when the token later carries role admin", async () => {
+    const t = setup();
+    const sessionTokenOnly = t.withIdentity({ subject: "clerk_admin" });
+    const id = await sessionTokenOnly.mutation(api.users.store, {});
+    expect((await sessionTokenOnly.query(api.users.me, {}))?.role).toBe("user");
+
+    const templateToken = t.withIdentity({ subject: "clerk_admin", name: "Ada", role: "admin" });
+    expect(await templateToken.mutation(api.users.store, {})).toBe(id);
+    expect(await templateToken.query(api.users.me, {})).toMatchObject({ name: "Ada", role: "admin" });
+    await templateToken.query(api.admin.listUsers, {});
+  });
+
   test("keeps trustedLender when re-syncing", async () => {
     const t = setup();
     const id = await t.withIdentity({ subject: "clerk_alice" }).mutation(api.users.store, {});

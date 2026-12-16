@@ -11,8 +11,8 @@ Stack: Next.js (App Router) · TypeScript (strict) · Clerk · Convex · n8n · 
 1. `npm install`
 2. Clerk dashboard:
    - Create an application.
-   - Activate the **Convex** integration, or create a JWT template named `convex`.
-   - In the template, add the claim `"role": "{{user.public_metadata.role}}"`.
+   - Create a JWT template named `convex` with `"aud": "convex"`, `name`, `email`, `email_verified` and `"role": "{{user.public_metadata.role}}"`.
+   - The app always requests this template (`lib/convexToken.ts`). The plain session token has none of these claims, even when Clerk's Convex integration is active.
 3. `npx convex dev`. This links or creates the Convex project and writes the Convex variables to `.env.local`.
 4. `npx convex env set CLERK_JWT_ISSUER_DOMAIN https://<your-instance>.clerk.accounts.dev`
 5. Add the Clerk keys to `.env.local` (see below), then run `npm run dev`.
@@ -39,6 +39,23 @@ n8n via docker-compose *(planned)*.
 - **Next.js** renders the UI. It talks to Convex directly through `ConvexProviderWithClerk`, which attaches the Clerk JWT to every call.
 - **Convex** holds all data and business rules: `users.ts`, `tools.ts`, `loans.ts`, `admin.ts`. Shared rules live in small pure modules in `convex/lib/`.
 - **n8n** for notifications and overdue reminders *(planned)*.
+
+### UI
+
+| Route | Who | What |
+|---|---|---|
+| `/` | everyone | Tagline, available tools (name and category only, from `tools.listPublic`), sign-in button |
+| `/tools` | signed in | All tools with availability, Trusted Lender badge and category filter; request dialog with a date range |
+| `/my/listings` | signed in | Add, edit and delete your tools |
+| `/my/requests` | signed in | Your requests and their status; cancel while pending |
+| `/my/incoming` | signed in | Approve or decline requests; mark loans returned (overdue ones first) |
+| `/admin` | admins | Users (Trusted Lender toggle), remove any listing, all loans |
+
+- **Account setup.** `CurrentUserProvider` calls `users.store` once per signed-in Clerk user. Signed-in pages render through `SignedInPage`, which mounts the page only after the `users` row exists, so no query ever runs before the account is set up.
+- **Route protection.** `proxy.ts` sends signed-out visitors of app routes to Clerk sign-in. Like hiding the Admin link, this is only a convenience: Convex enforces every rule.
+- **Errors.** Errors appear as toasts. Only the messages Convex deliberately exposes (`ConvexError` data) are shown; anything else becomes a generic message.
+- **Client-side validation.** The request form uses the same `loanRangeError` function as the server, so users see the same message before submitting.
+- **Dates under Cache Components.** The local date is read with `useSyncExternalStore` and is `null` during prerender, so the static shell never contains a server-side date.
 
 ## Security and data-minimisation decisions
 
